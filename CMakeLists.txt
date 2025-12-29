@@ -7,6 +7,7 @@ set(CMAKE_CUDA_STANDARD 17)
 set(CMAKE_CUDA_ARCHITECTURES native)
 
 find_package(CUDAToolkit REQUIRED)
+find_package(MPI REQUIRED)
 
 add_executable(run
     src/main.cu
@@ -21,9 +22,11 @@ target_include_directories(run
     PRIVATE 
         ${CMAKE_SOURCE_DIR}/include
         ${CUDAToolkit_INCLUDE_DIRS}
+        ${MPI_CXX_INCLUDE_DIRS}
 )
 
 set_target_properties(run PROPERTIES
     CUDA_SEPARABLE_COMPILATION ON
 )
 
+target_link_libraries(run PRIVATE MPI::MPI_CXX)

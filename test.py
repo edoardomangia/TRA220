@@ -18,9 +18,11 @@ from pathlib import Path
 import numpy as np
 
 # Define batch cases here
-GRID_SIZES = [16, 32, 64, 128]
-NITER_VALUES = [50, 100, 500, 1000, 5000, 10000, 50000, 100000]
-#NITER_VALUES = [100, 200, 300, 400, 500, 600, 700]
+NITER_VALUES = [10]
+GRID_SIZES   = [16]
+NITER_VALUES = [50]
+#GRID_SIZES = [16, 32, 64, 128]
+#NITER_VALUES = [50, 100, 500, 1000, 5000, 10000, 50000, 100000]
 CPP_TYPES = ["half", "float", "double"]
 
 DEFAULT_BATCH_CASES = [

@@ -1,0 +1,98 @@
+- vera:
+      - 2 nodes with 4× H100 each: vera-r05-[01-02]
+      - 3 nodes with 4× A100 each: vera-r07-[05-06], vera-r08-01
+      - 4 nodes with 4× A40 each: vera-r07-[01-04]
+      - 155 CPU-only nodes: vera-r01-[16-24], vera-r02-[01-24],
+        vera-r03-[01-24], vera-r04-[01-24], vera-r05-[04-05], vera-
+        r06-[01-12], vera-r07-[07-12], vera-r08-[02-11], vera-
+        r09-[01-20], vera-r10-[01-24]
+  
+CPU 	 #cores RAM (GB) TMPDIR (GB) GPUS 	      Nodes
+Zen4 	 64 	768 	 845 		              vera-r01-[16-24],
+                                                  vera-r[02-04]-[01-24],
+                                                  vera-r05-[04,06],
+                                                  vera-r06-[01-12]
+Zen4 	 64 	1536 	 845 		              vera-r05-05
+Zen4 	 64 	1536 	 845 	     4xH100 	  vera-r05-[01-02]
+Icelake  64 	512 	 837 	     4xA40 	      vera-r07-[01-04]
+Icelake  64 	512 	 837 	     4xA100 	  vera-r07-[05-06],
+                                                  vera-r08-01
+Icelake  64 	512 	 837 	     (expandable) vera-r08-[02-06]
+Icelake  64 	512 	 852 		              vera-r08-[07-14],
+                                                  vera-r09-[01-20],
+                                                  vera-r10-[01-24]
+Icelake  64 	1024 	 407 		              vera-r07-[07-15]
+
+
+[edoardom@vera-r01-16 TRA220]$ lscpu
+Architecture:             x86_64
+  CPU op-mode(s):         32-bit, 64-bit
+  Address sizes:          52 bits physical, 57 bits virtual
+  Byte Order:             Little Endian
+CPU(s):                   64
+  On-line CPU(s) list:    0-63
+Vendor ID:                AuthenticAMD
+  Model name:             AMD EPYC 9354 32-Core Processor
+    CPU family:           25
+    Model:                17
+    Thread(s) per core:   1
+    Core(s) per socket:   32
+    Socket(s):            2
+    Stepping:             1
+    Frequency boost:      enabled
+    CPU(s) scaling MHz:   96%
+    CPU max MHz:          3799.0720
+    CPU min MHz:          1500.0000
+    BogoMIPS:             6490.27
+    Flags:                fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse
+                          36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rd
+                          tscp lm constant_tsc rep_good amd_lbr_v2 nopl xtopology nonstop_tsc c
+                          puid extd_apicid aperfmperf rapl pni pclmulqdq monitor ssse3 fma cx16
+                           pcid sse4_1 sse4_2 x2apic movbe popcnt aes xsave avx f16c rdrand lah
+                          f_lm cmp_legacy svm extapic cr8_legacy abm sse4a misalignsse 3dnowpre
+                          fetch osvw ibs skinit wdt tce topoext perfctr_core perfctr_nb bpext p
+                          erfctr_llc mwaitx cpb cat_l3 cdp_l3 hw_pstate ssbd mba perfmon_v2 ibr
+                          s ibpb stibp ibrs_enhanced vmmcall fsgsbase bmi1 avx2 smep bmi2 erms
+                          invpcid cqm rdt_a avx512f avx512dq rdseed adx smap avx512ifma clflush
+                          opt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xs
+                          aves cqm_llc cqm_occup_llc cqm_mbm_total cqm_mbm_local avx512_bf16 cl
+                          zero irperf xsaveerptr rdpru wbnoinvd amd_ppin cppc arat npt lbrv svm
+                          _lock nrip_save tsc_scale vmcb_clean flushbyasid decodeassists pausef
+                          ilter pfthreshold avic v_vmsave_vmload vgif x2avic v_spec_ctrl vnmi a
+                          vx512vbmi umip pku ospke avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnn
+                          i avx512_bitalg avx512_vpopcntdq la57 rdpid overflow_recov succor smc
+                          a fsrm flush_l1d debug_swap
+Virtualization features:
+  Virtualization:         AMD-V
+Caches (sum of all):
+  L1d:                    2 MiB (64 instances)
+  L1i:                    2 MiB (64 instances)
+  L2:                     64 MiB (64 instances)
+  L3:                     512 MiB (16 instances)
+NUMA:
+  NUMA node(s):           8
+  NUMA node0 CPU(s):      0-7
+  NUMA node1 CPU(s):      8-15
+  NUMA node2 CPU(s):      16-23
+  NUMA node3 CPU(s):      24-31
+  NUMA node4 CPU(s):      32-39
+  NUMA node5 CPU(s):      40-47
+  NUMA node6 CPU(s):      48-55
+  NUMA node7 CPU(s):      56-63
+Vulnerabilities:
+  Gather data sampling:   Not affected
+  Itlb multihit:          Not affected
+  L1tf:                   Not affected
+  Mds:                    Not affected
+  Meltdown:               Not affected
+  Mmio stale data:        Not affected
+  Reg file data sampling: Not affected
+  Retbleed:               Not affected
+  Spec rstack overflow:   Mitigation; Safe RET
+  Spec store bypass:      Mitigation; Speculative Store Bypass disabled via prctl
+  Spectre v1:             Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+  Spectre v2:             Mitigation; Enhanced / Automatic IBRS; IBPB conditional; STIBP disabl
+                          ed; RSB filling; PBRSB-eIBRS Not affected; BHI Not affected
+  Srbds:                  Not affected
+  Tsx async abort:        Not affected
+

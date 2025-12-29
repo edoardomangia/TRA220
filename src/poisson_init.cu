@@ -12,3 +12,11 @@ template void initPoissonSystemDevice<float>(
 template void initPoissonSystemDevice<double>(
         const Grid3DDevice<double> &,
         PoissonSystemDevice<double> &);
+
+template void initPoissonSystemDeviceMPI<float>(
+        const Grid3DDevice<float> &, int, int,
+        PoissonSystemDevice<float> &);
+
+template void initPoissonSystemDeviceMPI<double>(
+        const Grid3DDevice<double> &, int, int,
+        PoissonSystemDevice<double> &);

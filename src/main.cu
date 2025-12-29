@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <mpi.h>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -25,16 +26,10 @@ template <typename T> inline double to_double(T v) {
 }
 
 template <typename Real> int run(int ni, int nj, int nk, int nIter) {
-
-  // Info
-  // int device = 0;
-  // cudaSetDevice(device);
-  // cudaDeviceProp prop;
-  // cudaGetDeviceProperties(&prop, device);
-  // std::cout << "Using " << device << ": " << prop.name << "\n";
-  // std::cout << "SMs: " << prop.multiProcessorCount << "\n";
-  // std::cout << "Global mem: " << (prop.totalGlobalMem / (1024 * 1024))
-  //           << " MB\n";
+  int rank = 0;
+  int size = 1;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  MPI_Comm_size(MPI_COMM_WORLD, &size);
 
   Real xmax = 1.0;
   Real ymax = 1.0;
@@ -44,34 +39,50 @@ template <typename Real> int run(int ni, int nj, int nk, int nIter) {
   Grid3DDevice<Real> grid_d =
       make_grid_device<Real>(ni, nj, nk, xmax, ymax, zmax);
 
-  // Set initial phis
-  std::size_t N = static_cast<std::size_t>(ni) * nj * nk;
-  std::vector<Real> phi(N, Real(0));
+  // Decompose along i-direction
+  int base = ni / size;
+  int rem = ni % size;
+  int ni_local = base + (rank < rem ? 1 : 0);
+  int i_start = (rank < rem) ? rank * ni_local : rem * (base + 1) + (rank - rem) * base;
 
-  // std::cout << "Before phi[0] = " << to_double(phi[0]) << "\n";
+  std::size_t N_local = static_cast<std::size_t>(ni_local) * nj * nk;
+  std::vector<Real> phi_local(N_local, Real(0));
 
-  iterPoissonSolver<Real>(grid_d, phi.data(), nIter);
-
-  // std::cout << "After phi[0] = " << to_double(phi[0]) << "\n";
-
-  Grid3D<Real> grid_h = make_grid_from_device(grid_d);
+  iterPoissonSolverMPI<Real>(grid_d, i_start, ni_local, phi_local.data(), nIter,
+                             MPI_COMM_WORLD);
 
   // Output directory (keep alongside Python/CuPy outputs)
   const std::filesystem::path outDir = std::filesystem::path("output");
-  std::filesystem::create_directories(outDir);
+  if (rank == 0) {
+    std::filesystem::create_directories(outDir);
+  }
+  MPI_Barrier(MPI_COMM_WORLD);
 
-  // Write raw binary for checking after
-  std::ofstream out(outDir / "phi_cpp.bin", std::ios::binary);
-  out.write(reinterpret_cast<const char *>(phi.data()),
-            phi.size() * sizeof(Real));
-
-  // Plotting
-  write_vti((outDir / "phi.vti").string(), grid_h, phi);
+  if (size == 1) {
+    Grid3D<Real> grid_h = make_grid_from_device(grid_d);
+    std::ofstream out(outDir / "phi_cpp.bin", std::ios::binary);
+    out.write(reinterpret_cast<const char *>(phi_local.data()),
+              phi_local.size() * sizeof(Real));
+    write_vti((outDir / "phi.vti").string(), grid_h, phi_local);
+  } else {
+    std::string fname = "phi_cpp_rank" + std::to_string(rank) + ".bin";
+    std::ofstream out(outDir / fname, std::ios::binary);
+    out.write(reinterpret_cast<const char *>(phi_local.data()),
+              phi_local.size() * sizeof(Real));
+  }
 
   return 0;
 }
 
 int main(int argc, char **argv) {
+  MPI_Init(&argc, &argv);
+  MPI_Comm local_comm;
+  MPI_Comm_split_type(MPI_COMM_WORLD, MPI_COMM_TYPE_SHARED, 0, MPI_INFO_NULL,
+                      &local_comm);
+  int local_rank = 0;
+  MPI_Comm_rank(local_comm, &local_rank);
+  cudaSetDevice(local_rank);
+
   // Defaults
   int ni = 10, nj = 10, nk = 10;
   int nIter = 10000;
@@ -90,10 +101,16 @@ int main(int argc, char **argv) {
   }
 
   if (type == "float" || type == "float32") {
-    return run<float>(ni, nj, nk, nIter);
+    int rc = run<float>(ni, nj, nk, nIter);
+    MPI_Finalize();
+    return rc;
   } else if (type == "double") {
-    return run<double>(ni, nj, nk, nIter);
+    int rc = run<double>(ni, nj, nk, nIter);
+    MPI_Finalize();
+    return rc;
   } else {
-    return run<__half>(ni, nj, nk, nIter);
+    int rc = run<__half>(ni, nj, nk, nIter);
+    MPI_Finalize();
+    return rc;
   }
 }

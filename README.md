@@ -32,6 +32,29 @@ Outputs:
 
 Run from the repo root so outputs land in `output/`. 
 
+## MPI multi-GPU runs (single binary)
+
+The `build/run` executable is MPI-aware. Launch with 1 rank for single-GPU,
+or multiple ranks for multi-GPU domain decomposition (i-direction).
+
+Examples:
+```bash
+# 1 GPU (single rank)
+srun --ntasks=1 --gpus=1 build/run 64 64 64 200 float
+
+# 2 GPUs on one node (2 ranks)
+srun --ntasks=2 --gpus-per-task=1 build/run 128 128 128 200 float
+
+# 2 GPUs across 2 nodes (1 GPU per node)
+srun --nodes=2 --ntasks=2 --gpus-per-task=1 build/run 128 128 128 200 float
+```
+
+Outputs:
+- Single rank: `output/phi_cpp.bin` and `output/phi.vti`
+- Multi-rank: `output/phi_cpp_rank{rank}.bin` per rank
+
+Note: the MPI halo exchange assumes CUDA-aware MPI (device pointers in MPI calls).
+
 ## Python and CuPy solvers
 
 ```bash
