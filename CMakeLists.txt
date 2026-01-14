@@ -30,3 +30,16 @@ set_target_properties(run PROPERTIES
 )
 
 target_link_libraries(run PRIVATE MPI::MPI_CXX)
+
+add_library(mpi_profile SHARED
+    src/mpi_profile.cpp
+)
+
+target_include_directories(mpi_profile
+    PRIVATE
+        ${MPI_CXX_INCLUDE_DIRS}
+)
+
+target_link_libraries(mpi_profile PRIVATE MPI::MPI_CXX)
+
+set_target_properties(mpi_profile PROPERTIES OUTPUT_NAME "mpi_profile")

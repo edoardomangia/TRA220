@@ -12,7 +12,9 @@ The solver tackles a finite-volume discretization of the Poisson equation on a u
 - Neumann boundaries elsewhere.
 - A point source at the domain center.
 
-Outputs from all implementations are written to the `output/` directory for cross-checks and plotting.
+Outputs from all implementations are written to the `output/` directory for
+cross-checks and plotting. The SLURM scripts in the repo clean `output/` at
+startup, so each run starts with a fresh output directory.
 
 ## Build and run the CUDA C++ solver
 
@@ -54,6 +56,24 @@ Outputs:
 - Multi-rank: `output/phi_cpp_rank{rank}.bin` per rank
 
 Note: the MPI halo exchange assumes CUDA-aware MPI (device pointers in MPI calls).
+
+## SLURM scripts and profiling outputs
+
+Scripts:
+- `1gpu1node.sh`: single GPU, single node.
+- `2gpus1node.sh`: 2 GPUs on one node.
+- `2gpus2nodes.sh`: 2 GPUs across two nodes (1 GPU per node).
+
+These scripts also:
+- Log `nvidia-smi` telemetry to `output/*.csv`.
+- Enable UCX profiling (`output/ucx_*.prof` and decoded `output/ucx_*.txt`).
+- Preload a PMPI profiler that logs MPI message sizes to
+  `output/mpi_profile_*_rank*.csv`.
+- Write the SLURM job stdout/stderr to `output/*.out`.
+
+`stats.py` reads the GPU CSVs and MPI profile CSVs and writes:
+- `output/mpi_profile_summary.csv` (per-rank totals of bytes/messages)
+- `output/mpi_profile_ops.csv` (per-rank totals by MPI op and direction)
 
 ## Python and CuPy solvers
 

@@ -1,2 +1,0 @@
-timestamp, index, power.draw [W], power.limit [W], temperature.gpu, utilization.gpu [%]
-2025/12/29 15:54:07.857, 0, 20.87 W, 300.00 W, 23, 0 %
