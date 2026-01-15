@@ -65,6 +65,40 @@ def is_mpi_profile_header(header):
     return required.issubset(names)
 
 
+def extract_mpi_host(path):
+    base = os.path.basename(path)
+    match = re.search(r"mpi_profile_([^_]+)_rank", base)
+    if match:
+        return match.group(1)
+    return None
+
+
+def extract_gpu_host(path):
+    base = os.path.basename(path)
+    if "_" not in base:
+        return None
+    match = re.match(r".+_([^.]+)\.csv$", base)
+    if match:
+        return match.group(1)
+    return None
+
+
+def parse_solver_log(path):
+    total_ms = 0.0
+    if not path or not os.path.isfile(path):
+        return 0.0
+    pattern = re.compile(r"GPU Poisson solve(?: \(MPI\))?:\s*([0-9.]+)\s*ms")
+    with open(path) as fh:
+        for line in fh:
+            match = pattern.search(line)
+            if match:
+                try:
+                    total_ms += float(match.group(1))
+                except ValueError:
+                    continue
+    return total_ms / 1000.0
+
+
 def summarize(path, header, rows):
     idx_col = find_col(header, "index")
     power_col = find_col(header, "power.draw")
@@ -111,6 +145,7 @@ def summarize_mpi_profile(path, header, rows, summaries, op_summaries):
     bytes_i = idx["bytes"]
 
     per_rank = {}
+    host = extract_mpi_host(path) or "unknown"
 
     for row in rows:
         rank = row[rank_i].strip()
@@ -152,15 +187,15 @@ def summarize_mpi_profile(path, header, rows, summaries, op_summaries):
             data["collective_recv_bytes"] += bytes_val
             data["collective_recv_msgs"] += 1
 
-        op_key = (rank, op, direction)
+        op_key = (host, rank, op, direction)
         op_entry = op_summaries.setdefault(
-            op_key, {"bytes": 0, "msgs": 0, "file": path}
+            op_key, {"bytes": 0, "msgs": 0, "file": path, "host": host}
         )
         op_entry["bytes"] += bytes_val
         op_entry["msgs"] += 1
 
     for rank, data in sorted(per_rank.items(), key=lambda x: int(x[0])):
-        row = {"file": path, "rank": rank}
+        row = {"file": path, "rank": rank, "host": host}
         row.update(data)
         summaries.append(row)
 
@@ -169,6 +204,7 @@ def write_mpi_summaries(out_dir, summaries, op_summaries):
     summary_path = os.path.join(out_dir, "mpi_profile_summary.csv")
     fields = [
         "file",
+        "host",
         "rank",
         "total_bytes",
         "send_bytes",
@@ -191,12 +227,46 @@ def write_mpi_summaries(out_dir, summaries, op_summaries):
     ops_path = os.path.join(out_dir, "mpi_profile_ops.csv")
     with open(ops_path, "w", newline="") as fh:
         writer = csv.writer(fh)
-        writer.writerow(["file", "rank", "op", "dir", "bytes", "msgs"])
-        for (rank, op, direction), data in sorted(
-            op_summaries.items(), key=lambda x: (int(x[0][0]), x[0][1], x[0][2])
+        writer.writerow(["file", "host", "rank", "op", "dir", "bytes", "msgs"])
+        for (host, rank, op, direction), data in sorted(
+            op_summaries.items(),
+            key=lambda x: (x[0][0], int(x[0][1]), x[0][2], x[0][3]),
         ):
-            writer.writerow([data["file"], rank, op, direction, data["bytes"], data["msgs"]])
+            writer.writerow(
+                [data["file"], host, rank, op, direction, data["bytes"], data["msgs"]]
+            )
     print(f"wrote {ops_path}")
+
+    print()
+    print("MPI profile summary (bytes):")
+    for row in summaries:
+        file_label = os.path.basename(row["file"])
+        print(f"  {file_label}")
+        print(f"  host {row['host']}")
+        print(f"  rank {row['rank']}")
+        print(f"    total = {row['total_bytes']}")
+        print(f"    send  = {row['send_bytes']}")
+        print(f"    recv  = {row['recv_bytes']}")
+        print(f"    msgs  = {row['msgs']}")
+
+    print()
+    print("MPI profile ops (bytes):")
+    last_group = None
+    for (host, rank, op, direction), data in sorted(
+        op_summaries.items(),
+        key=lambda x: (x[0][0], int(x[0][1]), x[0][2], x[0][3]),
+    ):
+        file_label = os.path.basename(data["file"])
+        group = (file_label, host, rank, op)
+        if last_group is not None and group != last_group:
+            print()
+        last_group = group
+        print(f"  {file_label}")
+        print(f"  host {host}")
+        print(f"  rank {rank}")
+        print(f"  {op} {direction}")
+        print(f"    bytes = {data['bytes']}")
+        print(f"    msgs  = {data['msgs']}")
 
 
 def plot_file(path, out_dir):
@@ -268,11 +338,14 @@ def main():
     parser = argparse.ArgumentParser(description="Plot nvidia-smi CSV logs")
     parser.add_argument("paths", nargs="+", help="CSV log files")
     parser.add_argument("--out-dir", default="output", help="output directory")
+    parser.add_argument("--solver-log", help="solver timing log path")
     args = parser.parse_args()
 
     os.makedirs(args.out_dir, exist_ok=True)
     mpi_summaries = []
     mpi_op_summaries = {}
+    power_by_host = {}
+    mpi_hosts = set()
     for path in args.paths:
         if not os.path.isfile(path):
             print(f"missing {path}")
@@ -285,12 +358,97 @@ def main():
                     print(f"skipping aggregated MPI profile file {path}")
                     continue
                 summarize_mpi_profile(path, header, rows, mpi_summaries, mpi_op_summaries)
+                host = extract_mpi_host(path)
+                if host:
+                    mpi_hosts.add(host)
                 continue
             summarize(path, header, rows)
+            idx_col = find_col(header, "index")
+            power_col = find_col(header, "power.draw")
+            if idx_col and power_col:
+                idx_i = header.index(idx_col)
+                power_i = header.index(power_col)
+                host = extract_gpu_host(path) or "__default__"
+                per_gpu = power_by_host.setdefault(host, {})
+                for row in rows:
+                    idx = row[idx_i].strip()
+                    val = parse_float(row[power_i])
+                    if val is None:
+                        continue
+                    data = per_gpu.setdefault(idx, {"sum": 0.0, "count": 0})
+                    data["sum"] += val
+                    data["count"] += 1
         plot_file(path, args.out_dir)
 
     if mpi_summaries:
         write_mpi_summaries(args.out_dir, mpi_summaries, mpi_op_summaries)
+
+    solver_seconds = parse_solver_log(args.solver_log)
+    if mpi_summaries and solver_seconds > 0.0:
+        print()
+        print(f"MPI bytes/solver-time (solver_seconds={solver_seconds:.6f}):")
+
+        if "__default__" in power_by_host and len(mpi_hosts) == 1:
+            host = next(iter(mpi_hosts))
+            power_by_host[host] = power_by_host.pop("__default__")
+        elif "__default__" in power_by_host and len(mpi_hosts) != 1:
+            power_by_host.pop("__default__")
+
+        per_rank = {}
+        for row in mpi_summaries:
+            key = (row["host"], row["rank"])
+            data = per_rank.setdefault(
+                key, {"bytes": 0, "send": 0, "recv": 0, "msgs": 0}
+            )
+            data["bytes"] += int(row["total_bytes"])
+            data["send"] += int(row["send_bytes"])
+            data["recv"] += int(row["recv_bytes"])
+            data["msgs"] += int(row["msgs"])
+
+        total_bytes = 0
+        total_power = 0.0
+        for host, gpu_data in power_by_host.items():
+            for idx, stats in gpu_data.items():
+                if stats["count"] > 0:
+                    total_power += stats["sum"] / stats["count"]
+
+        for (host, rank), data in sorted(
+            per_rank.items(), key=lambda x: (x[0][0], int(x[0][1]))
+        ):
+            total_bytes += data["bytes"]
+            bytes_per_sec = data["bytes"] / solver_seconds
+            power_w = None
+            if host in power_by_host:
+                if len(mpi_hosts) > 1:
+                    gpu_idx = "0"
+                else:
+                    gpu_idx = str(rank)
+                gpu_stats = power_by_host[host].get(gpu_idx)
+                if gpu_stats and gpu_stats["count"] > 0:
+                    power_w = gpu_stats["sum"] / gpu_stats["count"]
+            if power_w:
+                bytes_per_w = data["bytes"] / (solver_seconds * power_w)
+                print(f"host {host}, rank {rank}: ")
+                print(f"  bytes        = {data['bytes']}")
+                print(f"  bytes_per_s  = {bytes_per_sec:.3f}")
+                print(f"  bytes_per_w  = {bytes_per_w:.6f}")
+                print(f"  power_w      = {power_w:.3f})")
+            else:
+                print(f"host {host}, rank {rank}: ")
+                print(f"  bytes        = {data['bytes']}")
+                print(f"  bytes_per_s  = {bytes_per_sec:.3f}")
+                print(f"  bytes_per_w  = N/A")
+                print(f"  power_w      = N/A)")
+
+    if total_power > 0.0:
+        total_bytes_per_w = total_bytes / (solver_seconds * total_power)
+        total_bytes_per_s = total_bytes / solver_seconds
+        print()
+        print(f"(aggregate)")
+        print(f"  bytes       = {total_bytes}")
+        print(f"  bytes_per_s = {total_bytes_per_s:.3f}")
+        print(f"  bytes_per_w = {total_bytes_per_w:.6f}")
+        print(f"  power_w     = {total_power:.3f}")
 
 
 if __name__ == "__main__":

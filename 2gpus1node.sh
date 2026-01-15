@@ -36,12 +36,19 @@ export UCX_PROFILE_FILE=output/ucx_%h.prof
 export UCX_LOG_LEVEL=info
 export UCX_LOG_FILE=output/ucx_%h.log
 
+
+
 echo
+echo " --- "
+echo
+
+
 
 cd "$SLURM_SUBMIT_DIR"
 
 mkdir -p output
-rm -f output/*
+rm -f output/*.csv output/*.prof output/*.txt output/*.bin output/*.vti \
+  output/*.log output/*.png
 
 rm -f build/CMakeCache.txt
 cmake -S . -B build -DCMAKE_CUDA_ARCHITECTURES="80;86;90"
@@ -49,8 +56,15 @@ cmake --build build -j "${SLURM_CPUS_PER_TASK:-16}"
 
 MPI_PROFILE_LIB="${SLURM_SUBMIT_DIR}/build/libmpi_profile.so"
 MPI_PROFILE_TEMPLATE="output/mpi_profile_%h_rank%r_pid%p.csv"
+SOLVER_LOG="output/solver_times.log"
+: > "${SOLVER_LOG}"
 
-echo 
+
+echo
+echo " --- "
+echo
+
+
 
 nvidia-smi topo -m
 #nvidia-smi nvlink --status
@@ -58,7 +72,12 @@ nvidia-smi topo -m
 #nvidia-smi nvlink --query
 ibstat
 
+
 echo
+echo " --- "
+echo
+
+
 
 # GPU info logs (static)
 GPU_QUERY_FIELDS_STATIC=(
@@ -90,9 +109,12 @@ GPU_QUERY_FIELDS_STATIC=(
 
 GPU_QUERY_STATIC="$(IFS=,; echo "${GPU_QUERY_FIELDS_STATIC[*]}")"
 
-echo
+
+
 echo "GPU static info:"
 echo
+
+
 
 nvidia-smi --query-gpu="${GPU_QUERY_STATIC}" --format=csv,noheader,nounits | \
   while IFS=',' read -r -a vals; do
@@ -106,7 +128,17 @@ nvidia-smi --query-gpu="${GPU_QUERY_STATIC}" --format=csv,noheader,nounits | \
     done
   done
 
+
+
 echo
+echo " --- "
+echo
+echo "GPU moving info stored"
+echo
+echo " --- "
+echo
+
+
 
 # GPU info logs (moving)
 GPU_QUERY_FIELDS_MOVING=(
@@ -153,32 +185,44 @@ nvidia-smi --query-gpu="${GPU_QUERY_MOVING}" --format=csv -l 0.5 \
 
 
 GRID_SIZE=(
-  "64 64 64"
-  "128 128 128"
+  #"64 64 64"
+  "1024 1024 1024"
 )
 
-NITER=(200 1200)
+NITER=(
+    #200 
+    1200
+)
 
 for nxyz in "${GRID_SIZE[@]}"; do
   read -r ni nj nk <<< "${nxyz}"
   for niter in "${NITER[@]}"; do
     srun --ntasks=2 env LD_PRELOAD="${MPI_PROFILE_LIB}" \
       MPI_PROFILE_FILE="${MPI_PROFILE_TEMPLATE}" \
-      build/run "${ni}" "${nj}" "${nk}" "${niter}" float
+      build/run "${ni}" "${nj}" "${nk}" "${niter}" float | \
+      tee -a "${SOLVER_LOG}"
   done
 done
 
 kill $LOGGER_PID
 
+
+
+echo " --- "
 echo
+
+
 
 shopt -s nullglob
 MPI_PROFILE_FILES=(output/mpi_profile_*.csv)
 if (( ${#MPI_PROFILE_FILES[@]} )); then
-  python stats.py output/2gpus1node.csv "${MPI_PROFILE_FILES[@]}"
+  python stats.py output/2gpus1node.csv "${MPI_PROFILE_FILES[@]}" \
+    --solver-log "${SOLVER_LOG}"
 else
-  python stats.py output/2gpus1node.csv
+  python stats.py output/2gpus1node.csv --solver-log "${SOLVER_LOG}"
 fi
+
+echo
 
 if command -v ucx_read_profile >/dev/null 2>&1; then
   for prof in output/ucx_*.prof; do
