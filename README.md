@@ -18,7 +18,9 @@ Outputs from all implementations are written to the `output/` directory for cros
 
 Rendered slice (128^3 grid, from `output/`):
 
-<img src="output/phi_128x128x128_10000.png" width="360" alt="phi 128x128x128" />
+<p align="center">
+  <img src="output/phi_128x128x128_10000.png" width="360" alt="phi 128x128x128" />
+</p>
 
 ## Build and run the CUDA C++ solver
 
