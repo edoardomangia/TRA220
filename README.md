@@ -14,6 +14,15 @@ The solver tackles a finite-volume discretization of the Poisson equation on a u
 
 Outputs from all implementations are written to the `output/` directory for cross-checks and plotting.
 
+## Field snapshots
+
+Rendered slices for different grid sizes (from `output/`):
+
+![phi 16x16x16](output/phi_16x16x16_10000.png)
+![phi 32x32x32](output/phi_32x32x32_10000.png)
+![phi 64x64x64](output/phi_64x64x64_10000.png)
+![phi 128x128x128](output/phi_128x128x128_10000.png)
+
 ## Build and run the CUDA C++ solver
 
 From the repo root:
