@@ -16,24 +16,9 @@ Outputs from all implementations are written to the `output/` directory for cros
 
 ## Field snapshots
 
-Rendered slices for different grid sizes (from `output/`):
+Rendered slice (128^3 grid, from `output/`):
 
-<table>
-  <tr>
-    <td align="center">
-      <img src="output/phi_16x16x16_10000.png" width="220" alt="phi 16x16x16" />
-    </td>
-    <td align="center">
-      <img src="output/phi_32x32x32_10000.png" width="220" alt="phi 32x32x32" />
-    </td>
-    <td align="center">
-      <img src="output/phi_64x64x64_10000.png" width="220" alt="phi 64x64x64" />
-    </td>
-    <td align="center">
-      <img src="output/phi_128x128x128_10000.png" width="220" alt="phi 128x128x128" />
-    </td>
-  </tr>
-</table>
+<img src="output/phi_128x128x128_10000.png" width="360" alt="phi 128x128x128" />
 
 ## Build and run the CUDA C++ solver
 
