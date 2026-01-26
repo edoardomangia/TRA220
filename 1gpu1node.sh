@@ -9,7 +9,7 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --gres=gpu:A40:1               
 
-#SBATCH --time=00:00:20
+#SBATCH --time=00:20:00
 
 #SBATCH --output=output/1gpu1node.out 
 #SBATCH --open-mode=truncate 
@@ -22,11 +22,25 @@ module purge
 module load CMake/
 module load CUDA/12.9.1
 module load OpenMPI/5.0.8-GCC-14.3.0
+module load UCX-CUDA/1.19.0-GCCcore-14.3.0-CUDA-12.9.1
+module load matplotlib/3.10.5-gfbf-2025b
 # module load CuPy            
+
+export OMPI_MCA_opal_cuda_support=1
+export OMPI_MCA_pml=ucx
+export UCX_MEMTYPE_CACHE=1
+export UCX_TLS=rc,sm,self,cuda_copy,cuda_ipc
+
+export UCX_PROFILE_MODE=log
+export UCX_PROFILE_FILE=output/ucx_%h.prof
+
+export UCX_LOG_LEVEL=info
+export UCX_LOG_FILE=output/ucx_%h.log
 
 
 echo
-echo " --- "
+echo " --- Build --- "
+echo
 
 
 cd "$SLURM_SUBMIT_DIR"
@@ -35,7 +49,7 @@ mkdir -p output
 rm -f output/*.csv output/*.prof output/*.txt output/*.bin output/*.vti \
   output/*.log output/*.png
 
-rm -f build/CMakeCache.txt
+rm -rf build
 cmake -S . -B build -DCMAKE_CUDA_ARCHITECTURES="80;86;90"
 cmake --build build -j "${SLURM_CPUS_PER_TASK:-16}"
 
@@ -45,73 +59,102 @@ SOLVER_LOG="output/solver_times.log"
 : > "${SOLVER_LOG}"
 
 
-echo " --- "
+echo
+echo " --- System Topology --- "
 echo
 
 
-GPU_QUERY_FIELDS_FIXED=(
+nvidia-smi topo -m
+#nvidia-smi nvlink --status
+#nvidia-smi nvlink --reset-counters
+#nvidia-smi nvlink --query
+ibstat
+
+
+echo
+echo " --- GPU Static Info --- "
+echo
+
+
+# GPU info logs (static)
+GPU_QUERY_FIELDS_STATIC=(
+  name
   index
-  module.power.draw.average
-  module.power.draw.instant
+  
+  compute_mode
+  compute_cap
+  
+  inforom.power
   power.management
   power.limit
   power.default_limit
   power.min_limit
   power.max_limit
   enforced.power.limit
+  
   clocks.max.sm
   clocks.max.mem
   clocks.max.gr
+  
   temperature.gpu.tlimit
-  compute_mode
-  compute_cap
+  
+  pcie.link.gen.max
+  pcie.link.gen.gpumax
+  pcie.link.gen.hostmax
+  pcie.link.width.max
 )
-GPU_QUERY_FIXED="$(IFS=,; echo "${GPU_QUERY_FIELDS_FIXED[*]}")"
 
-echo "GPU static info:"
-nvidia-smi --query-gpu="${GPU_QUERY_FIXED}" --format=csv,noheader,nounits | \
+GPU_QUERY_STATIC="$(IFS=,; echo "${GPU_QUERY_FIELDS_STATIC[*]}")"
+
+
+nvidia-smi --query-gpu="${GPU_QUERY_STATIC}" --format=csv,noheader,nounits | \
   while IFS=',' read -r -a vals; do
     idx="$(echo "${vals[0]}" | xargs)"
+    echo
     echo "GPU ${idx}:"
-    for i in "${!GPU_QUERY_FIELDS_FIXED[@]}"; do
-      field="${GPU_QUERY_FIELDS_FIXED[$i]}"
+    for i in "${!GPU_QUERY_FIELDS_STATIC[@]}"; do
+      field="${GPU_QUERY_FIELDS_STATIC[$i]}"
       value="$(echo "${vals[$i]}" | xargs)"
       echo "  ${field} : ${value}"
     done
   done
 
 
-echo "GPU moving info stored"
+echo
+echo " --- GPU Moving Info --- "
 echo
 
 
+# GPU info logs (moving)
 GPU_QUERY_FIELDS_MOVING=(
   timestamp
   name
   index
+  
   utilization.gpu
   utilization.memory
   utilization.encoder
   utilization.decoder
-  memory.total
+  
   memory.used
   memory.free
+  
   clocks.sm
   clocks.mem
   clocks.video
+  
   power.draw
   power.draw.instant
   power.draw.average
+  
   temperature.gpu
   temperature.memory
+  
   fan.speed
+  
   pcie.link.gen.gpucurrent
-  pcie.link.gen.max
-  pcie.link.gen.gpumax
-  pcie.link.gen.hostmax
   pcie.link.width.current
-  pcie.link.width.max
-  inforom.power
+  
   pstate
   clocks_throttle_reasons.active
 )
@@ -119,35 +162,54 @@ GPU_QUERY_MOVING="$(IFS=,; echo "${GPU_QUERY_FIELDS_MOVING[*]}")"
 
 mkdir -p output
 GPU_LOG_MOVING="output/1gpu1node.csv"
-
-# GPU logs (CSV goes to output/gpu_log.csv)
 nvidia-smi --query-gpu="${GPU_QUERY_MOVING}" --format=csv -l 0.5 \
   > "${GPU_LOG_MOVING}" & LOGGER_PID=$!
 
+
+echo " --- Solver Runs --- "
+echo
+
 GRID_SIZE=(
-  "64 64 64"
   "128 128 128"
+  "256 256 256"
+  "512 512 512"
+  "1024 1024 1024"
+  "2048 2048 2048"
 )
 
 NITER=(
-  200
-  1200
+  100
+  500
+  1000
+  5000
+  10000
+  #50000
+  #100000
+)
+
+TYPES=(
+  half
+  float
+  double
 )
 
 for nxyz in "${GRID_SIZE[@]}"; do
   read -r ni nj nk <<< "${nxyz}"
   for niter in "${NITER[@]}"; do
-    srun env LD_PRELOAD="${MPI_PROFILE_LIB}" \
-      MPI_PROFILE_FILE="${MPI_PROFILE_TEMPLATE}" \
-      build/run "${ni}" "${nj}" "${nk}" "${niter}" float | \
-      tee -a "${SOLVER_LOG}"
+    for dtype in "${TYPES[@]}"; do
+      srun --ntasks=1 env LD_PRELOAD="${MPI_PROFILE_LIB}" \
+        MPI_PROFILE_FILE="${MPI_PROFILE_TEMPLATE}" \
+        build/run "${ni}" "${nj}" "${nk}" "${niter}" "${dtype}" | \
+        tee -a "${SOLVER_LOG}"
+    done
   done
 done
 
 kill $LOGGER_PID
 
 
-echo " --- "
+echo 
+echo " --- Data Statistics (stats.py) --- "
 echo
 
 
@@ -159,17 +221,17 @@ if (( ${#MPI_PROFILE_FILES[@]} )); then
 else
   python stats.py output/1gpu1node.csv --solver-log "${SOLVER_LOG}"
 fi
-
-if command -v ucx_read_profile >/dev/null 2>&1; then
-  for prof in output/ucx_*.prof; do
-    [ -f "${prof}" ] || continue
-    txt="${prof%.prof}.txt"
-    ucx_read_profile "${prof}" > "${txt}"
-    echo "wrote ${txt}"
-  done
-else
-  echo "ucx_read_profile not available; skipping UCX profile decode"
-fi
+#
+#if command -v ucx_read_profile >/dev/null 2>&1; then
+#  for prof in output/ucx_*.prof; do
+#    [ -f "${prof}" ] || continue
+#    txt="${prof%.prof}.txt"
+#    ucx_read_profile "${prof}" > "${txt}"
+#    echo "wrote ${txt}"
+#  done
+#else
+#  echo "ucx_read_profile not available; skipping UCX profile decode"
+#fi
 
 
 

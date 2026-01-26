@@ -1,0 +1,126 @@
+Slide 1 — Project Snapshot
+- 3D Poisson solver (finite-volume) in CUDA C++ with MPI, benchmarked vs NumPy/CuPy
+- Runs on Vera A40 GPUs; outputs logged under output/
+- SLURM scripts drive single- and multi-GPU execution with profiling
+
+Slide 2 — Execution Setups (SLURM scripts)
+- 1gpu1node.sh: 1 task, 1 GPU, 1 node (single-GPU baseline)
+- 2gpus1node.sh: 2 tasks, 2 GPUs on one node (intra-node MPI)
+- 2gpus2nodes.sh: 2 tasks, 2 nodes, 1 GPU per node (inter-node MPI)
+- Common flow: build -> topology -> GPU logs -> solver runs -> stats
+
+Slide 3 — Run Matrix (what gets executed)
+- Command: build/run ni nj nk niter dtype
+- Dtypes tested: half, float, double
+- Batch defaults (all scripts):
+  - GRID_SIZE: 128, 256, 512, 1024, 2048 (cubic)
+  - NITER: 100, 500, 1000, 5000, 10000, 50000, 100000
+
+Slide 4 — Build + Environment (from .out logs)
+- CMake configure/build inside SLURM job
+- CUDA 12.9.1, GCC 14.3.0, OpenMPI 5.0.8, UCX-CUDA enabled
+- CUDA-aware MPI enabled via OMPI_MCA_opal_cuda_support=1 and UCX
+
+Slide 5 — System Topology & Network
+- nvidia-smi topo -m: GPU<->GPU and GPU<->NIC link types (PIX/NODE/PHB)
+- ibstat: InfiniBand/Ethernet device state, link rates, and ports
+- Used to interpret intra-node vs inter-node communication cost
+
+Slide 6 — GPU Telemetry Collected
+- Static info: compute cap, power limits, max clocks, PCIe gen/width
+- Moving info (every 0.5s): utilization, memory use, power draw, temperature, clocks, pstate
+- Logs: output/1gpu1node.csv, output/2gpus1node.csv, output/2gpus2nodes_<host>.csv
+
+Slide 7 — MPI Profiling Pipeline
+- MPI calls traced via LD_PRELOAD=build/libmpi_profile.so
+- Per-rank CSV: output/mpi_profile_<host>_rank<r>_pid<p>.csv
+- stats.py aggregates into:
+  - output/mpi_profile_summary.csv (bytes/messages per rank)
+  - output/mpi_profile_ops.csv (bytes/messages per MPI op + direction)
+
+Slide 8 — stats.py Plots (Matplotlib)
+- For each GPU CSV: <log>_plots.png
+- Metrics vs time: power.draw, temperature.gpu, clocks.sm, utilization.gpu, memory.used
+- Per-GPU lines enable correlating load with thermal/power behavior
+
+Slide 9 — stats.py Summaries
+- Prints average power/temp/clock/utilization per GPU from moving logs
+- Aggregates MPI bytes and message counts per rank
+- Computes bytes/sec and bytes/watt if solver_times.log is present
+
+Slide 10 — Numerical Results (runtime examples)
+- From output/solver_times.log (2 ranks):
+  - 64^3, 200 iters: half 23.0 ms, float 19.4 ms, double 77.1 ms
+  - 128^3, 1200 iters: half 291 ms, float 326 ms, double 699 ms
+- Trends: runtime increases with grid size and niter; double slower than float/half
+
+Slide 11 — What the MPI Profiler Tells Us
+- Only MPI_Sendrecv appears -> halo exchange dominates
+- Message counts scale with iterations -> comm volume per step is steady
+- Summary CSV shows per-rank send/recv bytes for bandwidth accounting
+
+Slide 12 — Interpreting Communication vs Compute
+- 2-rank runs: peer-to-peer halo exchange only (no collectives)
+- mpi_profile_ops.csv + solver_times.log -> bytes/sec comm intensity
+- Useful for identifying comm-bound scaling at large grids
+
+Slide 13 — Vera Cluster Overview (Hardware Mix)
+- Vera has mixed CPU generations: Intel Icelake and AMD Zen4 (Genoa)
+- All nodes are dual-socket with fast Ethernet + InfiniBand
+- GPU nodes include A40, A100, and H100
+- GPU node groups (vera partition):
+  - 2x Zen4 nodes with 4x H100: vera-r05-[01-02]
+  - 4x Icelake nodes with 4x A40: vera-r07-[01-04]
+  - 3x Icelake nodes with 4x A100: vera-r07-[05-06], vera-r08-01
+
+Slide 14 — Vera GPU Cost Model (Core-Hours)
+- GPU jobs cost = CPU cores requested + GPU cost equivalent
+- A40 baseline GPU cost = 1 (equiv. +16 CPU cores)
+- A100 GPU cost = 2 (equiv. +48 CPU cores)
+- H100 GPU cost = 5.5 (equiv. +160 CPU cores)
+- Example: 4x A40 for 10 hours costs (64 + 16*4) * 10 = 1280 core-hours
+- FP16/FP32/FP64 peak rates differ strongly; performance depends on precision
+
+Slide 15 — Vera Interconnect Layers (How Nodes/GPU Link)
+- Each node is dual-socket; GPUs attach via PCIe to the CPU/NUMA complex
+- GPU <-> NIC connectivity is shown with nvidia-smi topo (PIX/NODE/PHB)
+- Intra-node GPU communication goes over PCIe + host bridges/NUMA fabric
+- Inter-node GPU communication goes over InfiniBand via host NICs
+- Filesystem access uses high-speed Ethernet; MPI uses InfiniBand fabrics
+
+Slide 16 — Intra-node Topology (Example from nvidia-smi topo)
+- 2 GPUs on one node show GPU0 <-> GPU1 as NODE (same NUMA/PCIe fabric)
+- NICs appear as NODE/PIX links to GPUs (GPU traffic traverses PCIe)
+- CPU affinity/NUMA affinity in topo helps bind MPI ranks to local GPUs
+- Implication: intra-node MPI halo exchange stays on PCIe/NUMA, no network hop
+
+Slide 17 — Inter-node Topology (2 nodes, 1 GPU per node)
+- Each rank owns one GPU; halo exchange crosses the network
+- MPI_Sendrecv traffic goes from GPU -> NIC -> InfiniBand -> NIC -> GPU
+- IB link speed differs by CPU generation:
+  - Icelake expansion: 100 Gbps InfiniBand
+  - Zen4 expansion: 200 Gbps InfiniBand
+- Expect higher latency vs intra-node, but scalable bandwidth across nodes
+
+Slide 18 — What You See in the .out Files (Structure)
+- Job header: SLURM node list, GPU model, and environment/module info
+- Topology probe: `nvidia-smi topo -m` and `ibstat` output for context
+- Per-run markers: `RUN ni=... niter=... type=... ranks=...`
+- Solver timing line: `GPU Poisson solve (MPI): <ms> ...`
+- stats.py summary block: averages for power/temp/utilization per GPU
+- MPI profile summary (if enabled): bytes and message counts per rank/op
+
+Slide 19 — Interpreting Run Lines and Timings
+- Each RUN line is a full solver sweep for one grid size + niter + dtype
+- The timing line immediately after is the measured runtime for that run
+- Compare runs by:
+  - Scaling with niter (should be close to linear)
+  - Scaling with grid size (roughly cubic volume, plus comm effects)
+  - Precision cost: double > float > half for runtime
+
+Slide 20 — Diagnosing Issues from .out Files
+- Build failures show in CMake/compile output near the top
+- Runtime errors: CUDA kernel launch errors appear right after a RUN line
+- OOM/memory: errors usually happen at large grids or double precision
+- Timeouts: `DUE TO TIME LIMIT` indicates the SLURM wall-time was hit
+- Missing plots: “matplotlib not available” means module wasn’t loaded

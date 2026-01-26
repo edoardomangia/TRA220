@@ -12,7 +12,21 @@
 #include <cuda_runtime.h>
 #include <iostream>
 #include <mpi.h>
+#include <type_traits>
 #include <utility>
+
+template <typename T>
+constexpr const char *type_label() {
+  if constexpr (std::is_same_v<T, __half>) {
+    return "half";
+  } else if constexpr (std::is_same_v<T, float>) {
+    return "float";
+  } else if constexpr (std::is_same_v<T, double>) {
+    return "double";
+  } else {
+    return "unknown";
+  }
+}
 
 // Actual updater of phis, run for nIter
 template <typename Real>
@@ -108,8 +122,9 @@ void iterPoissonSolver(const Grid3DDevice<Real> &g, Real *h_phi, int nIter) {
   cudaEventDestroy(start);
   cudaEventDestroy(stop);
 
-  std::cout << "GPU Poisson solve: " << ms << " ms for " << nIter
-            << " iterations\n";
+  std::cout << "GPU Poisson solve: " << ms << " ms (" << ni << " " << nj
+            << " " << nk << ") - (" << nIter << ") - (" << type_label<Real>()
+            << ")\n";
 
   // back to host
   cudaMemcpy(h_phi, d_phi_old, bytes, cudaMemcpyDeviceToHost);
@@ -271,8 +286,9 @@ void iterPoissonSolverMPI(const Grid3DDevice<Real> &g, int i_start,
   cudaEventDestroy(stop);
 
   if (rank == 0) {
-    std::cout << "GPU Poisson solve (MPI): " << ms << " ms for " << nIter
-              << " iterations\n";
+    std::cout << "GPU Poisson solve (MPI): " << ms << " ms (" << ni_global << " "
+              << nj << " " << nk << ") - (" << nIter << ") - ("
+              << type_label<Real>() << ")\n";
   }
 
   // Copy out local interior (skip ghost layers)

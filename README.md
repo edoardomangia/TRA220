@@ -1,4 +1,8 @@
 _...WIP_
+![phi 16^3](output/phi_16x16x16_10000.png)
+![phi 32^3](output/phi_32x32x32_10000.png)
+![phi 64^3](output/phi_64x64x64_10000.png)
+![phi 128^3](output/phi_128x128x128_10000.png)
 
 # Poisson Solver (Python / CuPy / C++ CUDA)
 

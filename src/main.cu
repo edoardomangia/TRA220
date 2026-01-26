@@ -81,6 +81,10 @@ int main(int argc, char **argv) {
                       &local_comm);
   int local_rank = 0;
   MPI_Comm_rank(local_comm, &local_rank);
+  int world_rank = 0;
+  int world_size = 1;
+  MPI_Comm_rank(MPI_COMM_WORLD, &world_rank);
+  MPI_Comm_size(MPI_COMM_WORLD, &world_size);
   cudaSetDevice(local_rank);
 
   // Defaults
@@ -98,6 +102,12 @@ int main(int argc, char **argv) {
   }
   if (argc >= 6) {
     type = argv[5];
+  }
+
+  if (world_rank == 0) {
+    std::cout << "RUN ni=" << ni << " nj=" << nj << " nk=" << nk
+              << " niter=" << nIter << " type=" << type
+              << " ranks=" << world_size << std::endl;
   }
 
   if (type == "float" || type == "float32") {

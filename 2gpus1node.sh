@@ -9,7 +9,7 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --gres=gpu:A40:2
 
-#SBATCH --time=00:10:00
+#SBATCH --time=00:30:00
 
 #SBATCH --output=output/2gpus1node.out
 #SBATCH --open-mode=truncate
@@ -23,6 +23,7 @@ module load CMake/
 module load CUDA/12.9.1
 module load OpenMPI/5.0.8-GCC-14.3.0
 module load UCX-CUDA/1.19.0-GCCcore-14.3.0-CUDA-12.9.1
+module load matplotlib/3.10.5-gfbf-2025b
 # module load CuPy
 
 export OMPI_MCA_opal_cuda_support=1
@@ -39,7 +40,7 @@ export UCX_LOG_FILE=output/ucx_%h.log
 
 
 echo
-echo " --- "
+echo " --- Build --- "
 echo
 
 
@@ -50,7 +51,7 @@ mkdir -p output
 rm -f output/*.csv output/*.prof output/*.txt output/*.bin output/*.vti \
   output/*.log output/*.png
 
-rm -f build/CMakeCache.txt
+rm -rf build
 cmake -S . -B build -DCMAKE_CUDA_ARCHITECTURES="80;86;90"
 cmake --build build -j "${SLURM_CPUS_PER_TASK:-16}"
 
@@ -61,7 +62,7 @@ SOLVER_LOG="output/solver_times.log"
 
 
 echo
-echo " --- "
+echo " --- System Topology --- "
 echo
 
 
@@ -73,9 +74,9 @@ nvidia-smi topo -m
 ibstat
 
 
+
 echo
-echo " --- "
-echo
+echo " --- GPU Static Info ---"
 
 
 
@@ -111,11 +112,6 @@ GPU_QUERY_STATIC="$(IFS=,; echo "${GPU_QUERY_FIELDS_STATIC[*]}")"
 
 
 
-echo "GPU static info:"
-echo
-
-
-
 nvidia-smi --query-gpu="${GPU_QUERY_STATIC}" --format=csv,noheader,nounits | \
   while IFS=',' read -r -a vals; do
     idx="$(echo "${vals[0]}" | xargs)"
@@ -131,11 +127,7 @@ nvidia-smi --query-gpu="${GPU_QUERY_STATIC}" --format=csv,noheader,nounits | \
 
 
 echo
-echo " --- "
-echo
-echo "GPU moving info stored"
-echo
-echo " --- "
+echo " --- GPU Moving Info --- "
 echo
 
 
@@ -184,23 +176,43 @@ nvidia-smi --query-gpu="${GPU_QUERY_MOVING}" --format=csv -l 0.5 \
 
 
 
+echo " --- Solver Runs --- "
+echo
+
+
 GRID_SIZE=(
-  #"64 64 64"
+  "128 128 128"
+  "256 256 256"
+  "503 503 503"
   "1024 1024 1024"
+  #"2048 2048 2048"
 )
 
 NITER=(
-    #200 
-    1200
+  100
+  500
+  1000
+  5000
+  10000
+  #50000
+  #100000
+)
+
+TYPES=(
+  half
+  float
+  double
 )
 
 for nxyz in "${GRID_SIZE[@]}"; do
   read -r ni nj nk <<< "${nxyz}"
   for niter in "${NITER[@]}"; do
-    srun --ntasks=2 env LD_PRELOAD="${MPI_PROFILE_LIB}" \
-      MPI_PROFILE_FILE="${MPI_PROFILE_TEMPLATE}" \
-      build/run "${ni}" "${nj}" "${nk}" "${niter}" float | \
-      tee -a "${SOLVER_LOG}"
+    for dtype in "${TYPES[@]}"; do
+      srun --ntasks=2 env LD_PRELOAD="${MPI_PROFILE_LIB}" \
+        MPI_PROFILE_FILE="${MPI_PROFILE_TEMPLATE}" \
+        build/run "${ni}" "${nj}" "${nk}" "${niter}" "${dtype}" | \
+        tee -a "${SOLVER_LOG}"
+    done
   done
 done
 
@@ -208,7 +220,8 @@ kill $LOGGER_PID
 
 
 
-echo " --- "
+echo 
+echo " --- Data Statistics (stats.py) --- "
 echo
 
 
@@ -222,18 +235,18 @@ else
   python stats.py output/2gpus1node.csv --solver-log "${SOLVER_LOG}"
 fi
 
-echo
-
-if command -v ucx_read_profile >/dev/null 2>&1; then
-  for prof in output/ucx_*.prof; do
-    [ -f "${prof}" ] || continue
-    txt="${prof%.prof}.txt"
-    ucx_read_profile "${prof}" > "${txt}"
-    echo "wrote ${txt}"
-  done
-else
-  echo "ucx_read_profile not available; skipping UCX profile decode"
-fi
+#echo
+#
+#if command -v ucx_read_profile >/dev/null 2>&1; then
+#  for prof in output/ucx_*.prof; do
+#    [ -f "${prof}" ] || continue
+#    txt="${prof%.prof}.txt"
+#    ucx_read_profile "${prof}" > "${txt}"
+#    echo "wrote ${txt}"
+#  done
+#else
+#  echo "ucx_read_profile not available; skipping UCX profile decode"
+#fi
 
 # srun python ref_CuPy.py --ni 64 --nj 64 --nk 64 --niter 200
 # srun python ref_NumPy.py --ni 64 --nj 64 --nk 64 --niter 200

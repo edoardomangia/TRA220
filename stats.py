@@ -99,6 +99,40 @@ def parse_solver_log(path):
     return total_ms / 1000.0
 
 
+def parse_solver_runs(path):
+    runs = []
+    if not path or not os.path.isfile(path):
+        return runs
+    run_pattern = re.compile(
+        r"RUN\s+ni=(\d+)\s+nj=(\d+)\s+nk=(\d+)\s+niter=(\d+)\s+type=([A-Za-z0-9_]+)\s+ranks=(\d+)"
+    )
+    ms_pattern = re.compile(r"GPU Poisson solve(?: \(MPI\))?:\s*([0-9.]+)\s*ms")
+    pending = None
+    with open(path) as fh:
+        for line in fh:
+            match = run_pattern.search(line)
+            if match:
+                pending = {
+                    "ni": int(match.group(1)),
+                    "nj": int(match.group(2)),
+                    "nk": int(match.group(3)),
+                    "niter": int(match.group(4)),
+                    "type": match.group(5),
+                    "ranks": int(match.group(6)),
+                }
+                continue
+            if pending:
+                match = ms_pattern.search(line)
+                if match:
+                    try:
+                        pending["ms"] = float(match.group(1))
+                        runs.append(pending)
+                    except ValueError:
+                        pass
+                    pending = None
+    return runs
+
+
 def summarize(path, header, rows):
     idx_col = find_col(header, "index")
     power_col = find_col(header, "power.draw")
@@ -306,8 +340,10 @@ def plot_file(path, out_dir):
     per_gpu = {}
     for row in rows:
         idx = row[idx_i].strip()
-        per_gpu.setdefault(idx, {m: [] for m, _ in metric_cols})
-        per_gpu.setdefault(idx, {"time": []})
+        if idx not in per_gpu:
+            per_gpu[idx] = {"time": []}
+            for m, _ in metric_cols:
+                per_gpu[idx][m] = []
         ts = parse_timestamp(row[ts_i])
         per_gpu[idx]["time"].append(ts)
         for m, col in metric_cols:
@@ -330,6 +366,43 @@ def plot_file(path, out_dir):
 
     base = os.path.splitext(os.path.basename(path))[0]
     out_path = os.path.join(out_dir, f"{base}_plots.png")
+    fig.savefig(out_path, dpi=150)
+    print(f"wrote {out_path}")
+
+
+def plot_solver_runtimes(path, out_dir):
+    try:
+        import matplotlib.pyplot as plt
+    except Exception as exc:
+        print(f"matplotlib not available ({exc}); skipping runtime plot for {path}")
+        return
+
+    runs = parse_solver_runs(path)
+    if not runs:
+        print(f"no runtime runs found in {path}")
+        return
+
+    series = {}
+    for run in runs:
+        key = (run["ni"], run["nj"], run["nk"], run["type"])
+        series.setdefault(key, []).append((run["niter"], run["ms"]))
+
+    fig, ax = plt.subplots(figsize=(9, 5))
+    for (ni, nj, nk, dtype), points in sorted(series.items()):
+        points = sorted(points, key=lambda x: x[0])
+        xs = [p[0] for p in points]
+        ys = [p[1] for p in points]
+        label = f"{ni}x{nj}x{nk} {dtype}"
+        ax.plot(xs, ys, marker="o", linewidth=1.8, label=label)
+
+    ax.set_xlabel("niter")
+    ax.set_ylabel("runtime (ms)")
+    ax.grid(True, alpha=0.3)
+    ax.legend(fontsize=8, ncol=2)
+    fig.tight_layout()
+
+    base = os.path.splitext(os.path.basename(path))[0]
+    out_path = os.path.join(out_dir, f"{base}_runtimes.png")
     fig.savefig(out_path, dpi=150)
     print(f"wrote {out_path}")
 
@@ -384,6 +457,9 @@ def main():
         write_mpi_summaries(args.out_dir, mpi_summaries, mpi_op_summaries)
 
     solver_seconds = parse_solver_log(args.solver_log)
+    if args.solver_log:
+        plot_solver_runtimes(args.solver_log, args.out_dir)
+    total_power = 0.0
     if mpi_summaries and solver_seconds > 0.0:
         print()
         print(f"MPI bytes/solver-time (solver_seconds={solver_seconds:.6f}):")
