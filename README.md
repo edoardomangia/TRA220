@@ -14,8 +14,6 @@ The solver tackles a finite-volume discretization of the Poisson equation on a u
 
 Outputs from all implementations are written to the `output/` directory for cross-checks and plotting.
 
-## Field snapshots
-
 Rendered slice (128^3 grid, from `output/`):
 
 <p align="center">
